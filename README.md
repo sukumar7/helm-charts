@@ -1,34 +1,119 @@
-# Prometheus Community Kubernetes Helm Charts
+# Content Filter for Azure OpenAI SSE Streams
 
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0) ![Release Charts](https://github.com/prometheus-community/helm-charts/workflows/Release%20Charts/badge.svg?branch=main) [![Releases downloads](https://img.shields.io/github/downloads/prometheus-community/helm-charts/total.svg)](https://github.com/prometheus-community/helm-charts/releases)
+This implementation provides a reactive content filter for Azure OpenAI endpoints that validates both request and response bodies using an external AI Trust Validation service.
 
-This functionality is in beta and is subject to change. The code is provided as-is with no warranties. Beta features are not subject to the support SLA of official GA features.
+## Key Features
+
+- **Reactive Stream Processing**: Uses Spring WebFlux for non-blocking stream processing
+- **SSE Stream Validation**: Validates Server-Sent Events (SSE) chunks in real-time
+- **Request/Response Validation**: Validates both incoming requests and outgoing responses
+- **Configurable**: Highly configurable through application properties
+- **Error Resilient**: Continues processing on validation service errors
+- **Resource Management**: Proper DataBuffer lifecycle management
+
+## Architecture
+
+### Components
+
+1. **ContentFilterFinal**: Main WebFilter that intercepts HTTP requests/responses
+2. **StreamValidationService**: Service for validating content with retry logic
+3. **StreamValidationConfig**: Configuration properties for the validation service
+
+### Flow
+
+1. **Request Validation**: 
+   - Intercepts incoming requests to `/v1/chat/completions`
+   - Validates request body using external validation service
+   - Blocks unsafe requests immediately
+
+2. **Response Validation**:
+   - **JSON Responses**: Validates complete response body
+   - **SSE Streams**: Validates each chunk as it flows through
+   - Stops stream and sends content filter event when unsafe content detected
+
+## Key Improvements
+
+### 1. Better Stream Termination
+- Uses `AtomicBoolean` for immediate stream stopping
+- Proper cleanup of DataBuffers
+- Clear completion signals
+
+### 2. Enhanced Error Handling
+- Retry logic with exponential backoff
+- Timeout configuration
+- Graceful degradation on validation service errors
+
+### 3. Resource Management
+- Proper DataBuffer release in all scenarios
+- Memory-efficient stream processing
+- Bounded elastic scheduler for I/O operations
+
+### 4. Configuration
+- Externalized configuration
+- Environment-specific settings
+- Runtime enable/disable capability
+
+## Configuration
+
+```yaml
+ai-trust-service:
+  host: ai-trust-service.ai-trust-service.svc.cluster.local
+  port: 8000
+  protocol: http
+  base-path: /api/v1
+  enabled: true
+  timeout-seconds: 30
+  max-retries: 3
+  buffer-size: 8192
+  validate-chunks: true
+  validate-full-response: true
+```
 
 ## Usage
 
-[Helm](https://helm.sh) must be installed to use the charts.
-Please refer to Helm's [documentation](https://helm.sh/docs/) to get started.
+1. **Enable the filter**: Set `ai-trust-service.enabled=true`
+2. **Configure validation service**: Update host, port, and base-path
+3. **Set tenant header**: Ensure `X-MF-TENANT` header is present in requests
+4. **Monitor logs**: Check logs for validation events and errors
 
-Once Helm is set up properly, add the repo as follows:
+## SSE Stream Handling
 
-```console
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+The filter handles SSE streams by:
+
+1. **Intercepting each chunk** as it flows through the response
+2. **Validating content** using the external validation service
+3. **Stopping the stream** immediately when unsafe content is detected
+4. **Sending a final event** with content filter results
+
+### Example SSE Event
+```
+data: {"choices":[{"content_filter_results":{"filtered":true,"reason":"unsafe_content"},"delta":{},"finish_reason":"content_filter"}]}
 ```
 
-You can then run `helm search repo prometheus-community` to see the charts.
+## Error Scenarios
 
-## Contributing
+- **Validation Service Down**: Continues processing, logs errors
+- **Network Timeouts**: Retries with exponential backoff
+- **Invalid JSON**: Logs warning, continues with original content
+- **Memory Issues**: Proper DataBuffer cleanup
 
-The source code of all [Prometheus](https://prometheus.io) community [Helm](https://helm.sh) charts can be found on Github: <https://github.com/prometheus-community/helm-charts/>
+## Performance Considerations
 
-<!-- Keep full URL links to repo files because this README syncs from main to gh-pages.  -->
-We'd love to have you contribute! Please refer to our [contribution guidelines](https://github.com/prometheus-community/helm-charts/blob/main/CONTRIBUTING.md) for details.
+- Uses bounded elastic scheduler for I/O operations
+- Configurable buffer sizes
+- Non-blocking stream processing
+- Minimal memory footprint
 
-## License
+## Monitoring
 
-<!-- Keep full URL links to repo files because this README syncs from main to gh-pages.  -->
-[Apache 2.0 License](https://github.com/prometheus-community/helm-charts/blob/main/LICENSE).
+Enable debug logging to monitor:
+- Request/response interception
+- Validation service calls
+- Stream processing events
+- Error conditions
 
-## Helm charts build status
-
-![Release Charts](https://github.com/prometheus-community/helm-charts/workflows/Release%20Charts/badge.svg?branch=main)
+```yaml
+logging:
+  level:
+    com.modelfabric.service.server.config: DEBUG
+```
