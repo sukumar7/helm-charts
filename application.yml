@@ -1,0 +1,28 @@
+# Application configuration for content filtering
+ai-trust-service:
+  host: ai-trust-service.ai-trust-service.svc.cluster.local
+  port: 8000
+  protocol: http
+  base-path: /api/v1
+  enabled: true
+  timeout-seconds: 30
+  max-retries: 3
+  buffer-size: 8192
+  validate-chunks: true
+  validate-full-response: true
+
+# WebClient configuration for validation service
+spring:
+  webflux:
+    base-path: /api
+  codec:
+    max-in-memory-size: 10MB
+
+# Logging configuration
+logging:
+  level:
+    com.modelfabric.service.server.config: DEBUG
+    org.springframework.web.reactive: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
+    file: "%d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n"
